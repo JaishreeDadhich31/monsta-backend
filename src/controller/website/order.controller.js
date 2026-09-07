@@ -50,6 +50,26 @@ exports.orderPlace = async (request, response) => {
             });
         }
 
+        // Reuse an identical recent unpaid order when a customer retries the
+        // payment flow, so repeat clicks cannot create duplicate orders.
+        const tenMinutesAgo = new Date(Date.now() - (10 * 60 * 1000));
+        const pendingDuplicate = await orderModel.findOne({
+            user_id: verifyToken.userData._id,
+            payment_status: 1,
+            order_status: 1,
+            net_amount: netAmount,
+            product_info: request.body.product_info,
+            created_at: { $gte: tenMinutesAgo }
+        }).sort({ created_at: -1 });
+
+        if (pendingDuplicate) {
+            return response.send({
+                _status: true,
+                _message: 'An unpaid order already exists. Continuing with the same payment.',
+                _data: pendingDuplicate,
+            });
+        }
+
         // Razorpay accepts amounts only in the smallest currency unit (paise).
         const amountInPaise = Math.round(netAmount * 100);
 
